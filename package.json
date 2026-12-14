@@ -1,6 +1,6 @@
 {
   "name": "dsh-1c-xml-tools",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "private": true,
   "description": "Инструменты разработки 1С:Предприятие 8.3 для DeepSeek Harness: 73 операции над XML-исходниками (метаданные, формы, СКД, MXL, роли, XDTO, подсистемы, расширения, конфигурация, внешние обработки), операции с информационной базой и веб-публикация через Apache.",
   "type": "module",
@@ -20,7 +20,8 @@
   },
   "scripts": {
     "gen": "node scripts/gen-params.mjs",
-    "check": "node scripts/check.mjs && node scripts/gen-params.mjs --check",
+    "check": "node scripts/check.mjs && node scripts/gen-params.mjs --check && node scripts/params.mjs --diff",
+    "mutate": "node scripts/mutate.mjs",
     "test": "node scripts/test.mjs",
     "vendor": "node scripts/vendor.mjs"
   },

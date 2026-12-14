@@ -84,36 +84,44 @@ export function parseParams(source) {
     // Comments are documentation, not syntax: a `# ...` block between two
     // parameters (upstream uses them liberally) must not break the pairing of an
     // attribute with the declaration that follows it.
-    const line = raw.replace(/#.*$/, '').trim()
+    let line = raw.replace(/#.*$/, '').trim()
     if (line.length === 0) continue
 
     // `[Parameter(Mandatory)]` marks a required parameter; the explicit
     // `[Parameter(Mandatory=$false)]` form appears just as often and must not be
     // read as required, so the value is inspected rather than the word.
+    //
+    // The attribute and its declaration may share one line —
+    // `[Parameter(Mandatory)][string]$OutputDir,` is common upstream. Continuing
+    // unconditionally here would drop that declaration *and* leave the mandatory
+    // flag armed for the next one, marking an unrelated parameter as required. So
+    // the flag is recorded and the attribute is stripped, letting the line fall
+    // through to the declaration match when it carries a name.
     const attributeMatch = line.match(/\[Parameter\(([^)]*)\)\]/)
     if (attributeMatch) {
       mandatory = /Mandatory\s*(=\s*\$true)?\s*(,|$)/i.test(attributeMatch[1])
         && !/Mandatory\s*=\s*\$false/i.test(attributeMatch[1])
-      continue
-    }
-
-    const setMatch = line.match(/\[ValidateSet\(([\s\S]*?)\)\]/)
-    if (setMatch) {
-      validateSet = [...setMatch[1].matchAll(/"([^"]*)"/g)].map(m => m[1])
-      // A declaration may share the line with its attribute, so falling through
-      // is correct; only a bare attribute line continues to the next one.
+      line = line.replace(/\[Parameter\([^)]*\)\]/g, '').trim()
       if (!/\$[A-Za-z]/.test(line)) continue
     }
 
-    // A declaration line: optional `[switch]`/`[string]` type, then `$Name`,
-    // optionally with a default, optionally followed by a comment.
+    // `[ValidateSet(...)]` may span lines and may share its line with the
+    // declaration; either way the collected set applies to that declaration.
+    const setMatch = line.match(/\[ValidateSet\(([\s\S]*?)\)\]/)
+    if (setMatch) {
+      validateSet = [...setMatch[1].matchAll(/"([^"]*)"/g)].map(m => m[1])
+      line = line.replace(/\[ValidateSet\([\s\S]*?\)\]/g, '').trim()
+      if (!/\$[A-Za-z]/.test(line)) continue
+    }
+
+    // A declaration line: optional type attributes, then `$Name`, optionally with
+    // a default, optionally followed by a comment.
     const decl = line.match(/(?:\[[^\]]*\]\s*)*\$([A-Za-z][A-Za-z0-9]*)\s*(?:=\s*(.+?))?\s*,?\s*$/)
     if (decl) {
       const [, name, rawDefault] = decl
-      const isSwitch = /\[switch\]/i.test(line)
       params.push({
         name,
-        type: isSwitch ? 'boolean' : 'string',
+        type: schemaType(line),
         mandatory,
         hasDefault: rawDefault !== undefined,
         default: rawDefault === undefined ? null : rawDefault.trim(),
@@ -124,6 +132,63 @@ export function parseParams(source) {
     }
   }
   return params
+}
+
+/**
+ * Map a PowerShell parameter's declared type onto a JSON Schema type.
+ *
+ * PowerShell coerces `"7"` to `7` for an `[int]` parameter, so declaring these as
+ * strings would still *work* — but the schema is what a model reads before it
+ * chooses a value, and `"30"` and `30` imply different things to it. Only
+ * `string`, `boolean` and `number` are emitted: everything else (arrays, custom
+ * types, `[hashtable]`) is left as `string`, because the vendored scripts accept
+ * those as free-form JSON and a wrong narrow type would reject a valid call.
+ *
+ * @param line - the declaration line, with attributes intact.
+ * @returns `'boolean'`, `'number'` or `'string'`.
+ */
+function schemaType(line) {
+  if (/\[switch\]/i.test(line)) return 'boolean'
+  if (/\[(int|long|int32|int64|uint|uint32|uint64|double|decimal|float|single|byte|sbyte|short)\]/i.test(line)) {
+    return 'number'
+  }
+  return 'string'
+}
+
+/**
+ * Crude independent scan of a `param()` block, used as a cross-check.
+ *
+ * `--diff` compares the catalog against `parseParams`, so it cannot detect a bug
+ * *inside* `parseParams`: both sides move together. A real incident proved this —
+ * the parser silently dropped `[Parameter(Mandatory)][string]$Name,` declarations
+ * and mis-armed the flag on the next parameter, and `--diff` reported a clean bill
+ * of health for 13 broken tools.
+ *
+ * This scan is deliberately naive — it takes every `$Name` between `param(` and
+ * the closing `)` — so it agrees with the parser only when the parser is complete.
+ * It is not a contract: attribute lines carry `$true`/`$false`, which are values
+ * rather than parameters, so those are filtered out.
+ *
+ * @param source - the script's text.
+ * @returns the names the crude scan found, in order.
+ */
+export function scanParamNames(source) {
+  const lines = source.split(/\r?\n/)
+  const start = lines.findIndex(line => line.trimEnd() === 'param(')
+  if (start < 0) return []
+
+  const names = []
+  for (let i = start + 1; i < lines.length; i += 1) {
+    if (/^\)/.test(lines[i])) break
+    const code = lines[i].replace(/#.*$/, '')
+    // `$true` / `$false` are PowerShell literals in attribute values, not names.
+    for (const match of code.matchAll(/\$([A-Za-z][A-Za-z0-9]*)/g)) {
+      const name = match[1]
+      if (name === 'true' || name === 'false' || name === 'null') continue
+      names.push(name)
+    }
+  }
+  return [...new Set(names)]
 }
 
 // --- CLI ---------------------------------------------------------------------
@@ -138,12 +203,22 @@ if (isMain) {
   const diffOnly = argv.includes('--diff')
 
   const contracts = {}
+  const oracleMismatches = []
   for (const dir of readdirSync(SKILLS).sort()) {
     const skillDir = join(SKILLS, dir)
     if (!statSync(skillDir).isDirectory()) continue
     const script = entryScript(skillDir, dir)
     if (script === null) continue
-    contracts[dir] = { script, params: parseParams(readFileSync(script, 'utf8')) }
+    const source = readFileSync(script, 'utf8')
+    contracts[dir] = { script, params: parseParams(source) }
+
+    // Cross-check the parser against the crude scan. A disagreement means the
+    // parser is wrong or incomplete, which is precisely what a comparison against
+    // its own output can never reveal.
+    const parsed = new Set(contracts[dir].params.map(p => p.name))
+    const scanned = scanParamNames(source)
+    const dropped = scanned.filter(name => !parsed.has(name))
+    if (dropped.length > 0) oracleMismatches.push({ skill: dir, dropped })
   }
 
   if (asJson) {
@@ -153,6 +228,16 @@ if (isMain) {
 
   if (diffOnly) {
     let gaps = 0
+
+    if (oracleMismatches.length > 0) {
+      console.log('PARSE FAILURES — the parser dropped declarations the scan found:')
+      for (const mismatch of oracleMismatches) {
+        console.log(`  ${mismatch.skill}: ${mismatch.dropped.join(', ')}`)
+      }
+      console.log('')
+      gaps += oracleMismatches.length
+    }
+
     for (const spec of TOOLS) {
       const skill = spec.skill ?? spec.script.replace(/\.ps1$/, '')
       const contract = contracts[skill]

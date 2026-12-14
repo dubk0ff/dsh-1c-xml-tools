@@ -66,6 +66,13 @@ function renderParameter(parameter, skill, indent) {
   const text = describe(parameter, skill)
     ?? `Passed to the underlying script as -${parameter.name}.`
   const lines = [`${pad}${parameter.name}: {`, `${pad}  type: '${parameter.type}',`]
+  // A `[ValidateSet]` restricts the argument to a fixed list, and PowerShell
+  // rejects anything else at binding time with a message naming the parameter. The
+  // schema has to carry the same list, or a model picks a plausible value and the
+  // call fails on an argument the tool appeared to accept.
+  if (Array.isArray(parameter.validateSet) && parameter.validateSet.length > 0) {
+    lines.push(`${pad}  enum: [${parameter.validateSet.map(v => JSON.stringify(v)).join(', ')}],`)
+  }
   lines.push(`${pad}  description: ${JSON.stringify(text)},`)
   lines.push(`${pad}},`)
   return lines.join('\n')

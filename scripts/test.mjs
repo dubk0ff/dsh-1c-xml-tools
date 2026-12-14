@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url'
 
 import { resolveRuntime, runScript } from '../lib/runner.js'
 import { TOOLS } from '../lib/catalog.js'
+import { parseParams } from './params.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -359,6 +360,121 @@ try {
     await stat(join(epfDir, 'ТестоваяОбработка.xml')).then(() => true).catch(() => false),
     'epf-init writes the processor root XML into SrcDir',
   )
+
+  // ---- the tools a parser bug had broken -----------------------------------
+  // A parameter-declaration bug once dropped the *required* argument of thirteen
+  // tools from their schema, so a caller passing it got "unknown parameter" from
+  // PowerShell and no way to know why. Each one is now called for real, with the
+  // argument its own script declares — taken from the script, not from the
+  // catalog, so a schema that drifts again cannot satisfy this test.
+  const affected = [
+    { tool: 'cf_info', skill: 'cf-info', args: { ConfigPath: dumpDir } },
+    { tool: 'cf_edit', skill: 'cf-edit', args: { ConfigPath: dumpDir, Operation: 'sort-childObjects' } },
+    { tool: 'meta_info', skill: 'meta-info', args: { ObjectPath: join(dumpDir, 'Catalogs', 'ТестоваяНоменклатура.xml') } },
+    { tool: 'support_edit', skill: 'support-edit', args: { TargetPath: dumpDir } },
+    { tool: 'role_edit', skill: 'role-edit', args: { RolePath: join(roleDir, 'Roles', 'ТестоваяРоль', 'Ext', 'Rights.xml') } },
+    { tool: 'role_info', skill: 'role-info', args: { RightsPath: join(roleDir, 'Roles', 'ТестоваяРоль', 'Ext', 'Rights.xml') } },
+    { tool: 'subsystem_compile', skill: 'subsystem-compile', args: { OutputDir: join(work, 'subsystems'), DefinitionFile: null } },
+    { tool: 'subsystem_info', skill: 'subsystem-info', args: { SubsystemPath: join(work, 'subsystems', 'Subsystems', 'ТестоваяПодсистема.xml') } },
+    { tool: 'subsystem_validate', skill: 'subsystem-validate', args: { SubsystemPath: join(work, 'subsystems', 'Subsystems', 'ТестоваяПодсистема.xml') } },
+    { tool: 'subsystem_edit', skill: 'subsystem-edit', args: { SubsystemPath: join(work, 'subsystems', 'Subsystems', 'ТестоваяПодсистема.xml'), Operation: 'modify-property', Value: 'Comment' } },
+    { tool: 'interface_edit', skill: 'interface-edit', args: { CIPath: join(dumpDir, 'Ext', 'CommandInterface.xml') } },
+    { tool: 'interface_validate', skill: 'interface-validate', args: { CIPath: join(dumpDir, 'Ext', 'CommandInterface.xml') } },
+    { tool: 'cfe_borrow', skill: 'cfe-borrow', args: { ExtensionPath: join(work, 'cfe'), ConfigPath: dumpDir, Check: true } },
+  ]
+
+  // The declared argument must reach the script. PowerShell rejects an unknown
+  // parameter with "A parameter cannot be found"; that string is the failure this
+  // test exists to catch, so it is asserted absent rather than only checking `[OK]`.
+  for (const { tool, skill, args } of affected) {
+    const parameters = Object.fromEntries(Object.entries(args).filter(([, value]) => value !== null))
+    const spec = TOOLS.find(t => t.name === tool)
+    const result = await runScript({
+      runtime,
+      scriptPath: scriptPath(skill, spec.script),
+      parameters,
+      timeoutMs: 120_000,
+    })
+    const rejected = /A parameter cannot be found|не удается найти параметр/i.test(result.output)
+    assert(
+      !rejected,
+      `${tool}: its declared parameter is accepted by the script`,
+      result.output.trim().slice(-200),
+    )
+  }
+
+  // A parser that silently drops a declaration is the bug; this asserts the two
+  // sides agree for every tool, not just the thirteen that were visibly broken.
+  for (const spec of TOOLS) {
+    const skill = spec.skill ?? spec.script.replace(/\.ps1$/, '')
+    const file = scriptPath(skill, spec.script)
+    const present = await stat(file).then(() => true).catch(() => false)
+    if (!present) continue
+    const contract = parseParams(await readFile(file, 'utf8'))
+    const mandatory = contract.filter(p => p.mandatory).map(p => p.name).sort()
+    const required = [...spec.required].sort()
+    assert(
+      mandatory.join(',') === required.join(','),
+      `${spec.name}: required matches the script's Mandatory`,
+      `script=[${mandatory.join(',')}] catalog=[${required.join(',')}]`,
+    )
+  }
+
+  // ---- diagnostics: a long message must survive, in either encoding ---------
+  // PowerShell wraps its error output to the console width, so a long path is
+  // split mid-token. Reporting only the first line truncated the one part the
+  // caller needs — the path — to `File not found: D:/DeepSeek/`.
+  const deepPath = join(work, 'оченьдлинноеимякаталога', 'ещёодно', 'итретье', 'missing.json')
+  const wrapped = await runScript({
+    runtime,
+    scriptPath: scriptPath('meta-compile', 'meta-compile.ps1'),
+    parameters: { JsonPath: deepPath, OutputDir: join(work, 'unused') },
+    timeoutMs: 120_000,
+  })
+  assert(wrapped.exitCode !== 0, 'a missing definition file fails')
+  assert(
+    wrapped.output.includes('missing.json'),
+    'a wrapped error message keeps the full path',
+    wrapped.output.trim().slice(0, 200),
+  )
+  assert(
+    !wrapped.output.includes('meta-compile.ps1'),
+    'the script path is stripped from the message',
+    wrapped.output.trim().slice(0, 200),
+  )
+
+  // A Russian error message must come back readable. stderr is written in the
+  // console code page when the error precedes the script's own encoding setup, and
+  // in UTF-8 afterwards, so a single assumed encoding corrupts one of the two.
+  const cyrillic = await runScript({
+    runtime,
+    scriptPath: scriptPath('cf-info', 'cf-info.ps1'),
+    parameters: { ConfigPath: join(work, 'нет-такого-каталога'), НетТакогоПараметра: 'x' },
+    timeoutMs: 120_000,
+  })
+  assert(cyrillic.exitCode !== 0, 'an unknown parameter makes the script fail')
+  assert(!cyrillic.output.includes('\uFFFD'), 'no replacement characters in the error text')
+  assert(
+    /[А-Яа-я]/.test(cyrillic.output),
+    'a Russian error message stays readable',
+    cyrillic.output.trim().slice(0, 200),
+  )
+
+  // ---- a non-string value is rejected, not coerced -------------------------
+  // `String(['a','b'])` yields `a,b`, losing the boundaries, and reaches PowerShell
+  // as a plausible path. Failing early names the argument instead.
+  let rejectedArray = false
+  try {
+    await runScript({
+      runtime,
+      scriptPath: scriptPath('cf-info', 'cf-info.ps1'),
+      parameters: { ConfigPath: ['a', 'b'] },
+      timeoutMs: 120_000,
+    })
+  } catch (error) {
+    rejectedArray = /ConfigPath/.test(String(error))
+  }
+  assert(rejectedArray, 'an array argument is rejected before the script runs')
 } finally {
   await rm(work, { recursive: true, force: true })
 }

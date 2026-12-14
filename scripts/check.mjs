@@ -12,6 +12,8 @@ import { access, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { parseParams } from './params.mjs'
+
 import { TOOLS } from '../lib/catalog.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -69,7 +71,28 @@ for (const spec of TOOLS) {
     `${spec.name} required keys exist in parameters`,
   )
 
+  // The other direction, and the one that matters: a parameter the script marks
+  // `[Parameter(Mandatory)]` must be required in the schema. An earlier parser bug
+  // dropped such declarations while leaving the flag armed on the *next*
+  // parameter, so tools were advertised as needing the wrong argument — and the
+  // comparison above, which only walked `required`, could not see it.
   const skill = spec.skill ?? spec.script.replace(/\.ps1$/, '')
+  const scriptFile = join(ROOT, 'assets', 'skills', skill, 'scripts', spec.script)
+  if (await exists(scriptFile)) {
+    const contract = parseParams(await readFile(scriptFile, 'utf8'))
+    const declaredMandatory = contract.filter(p => p.mandatory).map(p => p.name)
+    const missingFromRequired = declaredMandatory.filter(name => !(spec.required ?? []).includes(name))
+    const extraInRequired = (spec.required ?? []).filter(name => !declaredMandatory.includes(name))
+    check(
+      missingFromRequired.length === 0,
+      `${spec.name}: every Mandatory parameter is required (missing: ${missingFromRequired.join(', ') || 'none'})`,
+    )
+    check(
+      extraInRequired.length === 0,
+      `${spec.name}: no required parameter is optional in the script (extra: ${extraInRequired.join(', ') || 'none'})`,
+    )
+  }
+
   const scriptPath = join(ROOT, 'assets', 'skills', skill, 'scripts', spec.script)
   if (!(await exists(scriptPath))) failures.push(`${spec.name}: missing assets/skills/${skill}/scripts/${spec.script}`)
 }
