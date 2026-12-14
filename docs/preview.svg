@@ -1,36 +1,84 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" height="320" role="img" aria-label="dsh-1c-xml-tools: 18 tools for 1C XML sources">
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300" role="img" aria-label="Три группы инструментов 1С: объекты метаданных, управляемые формы и схемы компоновки данных, соединённые с выгрузкой конфигурации">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#16213e"/>
-      <stop offset="1" stop-color="#0b1220"/>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d2b48"/>
+      <stop offset="1" stop-color="#16213e"/>
     </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#f0a202"/>
+    </marker>
   </defs>
 
-  <rect width="640" height="320" fill="url(#bg)"/>
+  <rect width="640" height="300" fill="#0b1220"/>
   <rect x="0" y="0" width="640" height="4" fill="#f0a202"/>
 
-  <text x="40" y="66" font-family="Segoe UI, system-ui, sans-serif" font-size="17" font-weight="600" fill="#f0a202">
-    dsh-1c-xml-tools
-  </text>
-  <text x="40" y="100" font-family="Segoe UI, system-ui, sans-serif" font-size="27" font-weight="700" fill="#ffffff">
-    Компиляторы XML 1С
-  </text>
-  <text x="40" y="128" font-family="Segoe UI, system-ui, sans-serif" font-size="14" fill="#9fb0c9">
-    18 инструментов: объекты метаданных, управляемые формы, схемы компоновки данных
-  </text>
-
-  <g font-family="Consolas, ui-monospace, monospace" font-size="12.5" fill="#cfe0f5">
-    <rect x="40" y="156" width="560" height="34" rx="7" fill="#1d2b48" stroke="#2c3f63"/>
-    <text x="56" y="178">meta_compile · meta_edit · meta_remove · meta_validate · meta_info</text>
-
-    <rect x="40" y="198" width="560" height="34" rx="7" fill="#1d2b48" stroke="#2c3f63"/>
-    <text x="56" y="220">form_compile · form_edit · form_add · form_validate · form_info</text>
-
-    <rect x="40" y="240" width="560" height="34" rx="7" fill="#1d2b48" stroke="#2c3f63"/>
-    <text x="56" y="262">skd_compile · skd_edit · skd_validate · skd_info · skd_decompile</text>
+  <!-- Three source groups on the left: metadata, forms, schemas.
+       Each is drawn as a stack of lines, echoing an XML element tree. -->
+  <g>
+    <rect x="36" y="42" width="196" height="62" rx="8" fill="url(#panel)" stroke="#2c3f63"/>
+    <g stroke="#7fa6d9" stroke-width="2.5" stroke-linecap="round">
+      <path d="M 56 62 h 30"/>
+      <path d="M 96 62 h 52"/>
+      <path d="M 56 78 h 44"/>
+      <path d="M 110 78 h 38"/>
+      <path d="M 70 94 h 26"/>
+      <path d="M 106 94 h 62"/>
+    </g>
+    <rect x="160" y="52" width="56" height="42" rx="5" fill="none" stroke="#f0a202" stroke-width="2"/>
   </g>
 
-  <text x="40" y="300" font-family="Segoe UI, system-ui, sans-serif" font-size="12" fill="#6f829c">
-    1С:Предприятие не требуется · Python не требуется · PowerShell 5.1 или 7
-  </text>
+  <g>
+    <rect x="36" y="119" width="196" height="62" rx="8" fill="url(#panel)" stroke="#2c3f63"/>
+    <g stroke="#7fa6d9" stroke-width="2.5" stroke-linecap="round">
+      <path d="M 56 139 h 24"/>
+      <path d="M 88 139 h 40"/>
+      <rect x="56" y="152" width="34" height="12" rx="3" fill="#7fa6d9" stroke="none"/>
+      <rect x="98" y="152" width="34" height="12" rx="3" fill="none" stroke="#7fa6d9"/>
+      <rect x="140" y="152" width="34" height="12" rx="3" fill="none" stroke="#7fa6d9"/>
+      <path d="M 56 173 h 74"/>
+    </g>
+  </g>
+
+  <g>
+    <rect x="36" y="196" width="196" height="62" rx="8" fill="url(#panel)" stroke="#2c3f63"/>
+    <g stroke="#7fa6d9" stroke-width="2.5" stroke-linecap="round">
+      <rect x="56" y="216" width="46" height="22" rx="3" fill="none" stroke="#7fa6d9"/>
+      <rect x="108" y="216" width="46" height="22" rx="3" fill="none" stroke="#7fa6d9"/>
+      <rect x="160" y="216" width="46" height="22" rx="3" fill="none" stroke="#7fa6d9"/>
+      <path d="M 56 244 h 150"/>
+    </g>
+  </g>
+
+  <!-- Converging arrows into the dump -->
+  <g stroke="#f0a202" stroke-width="2.5" fill="none" marker-end="url(#arrow)">
+    <path d="M 240 73 C 292 73 300 146 350 149"/>
+    <path d="M 240 150 h 110"/>
+    <path d="M 240 227 C 292 227 300 154 350 151"/>
+  </g>
+
+  <!-- The configuration dump: a folder-like block of XML files -->
+  <g>
+    <rect x="362" y="70" width="242" height="160" rx="10" fill="url(#panel)" stroke="#2c3f63"/>
+    <path d="M 362 96 h 242" stroke="#2c3f63" stroke-width="2"/>
+    <g stroke="#7fa6d9" stroke-width="2.5" stroke-linecap="round">
+      <path d="M 384 118 h 84"/>
+      <path d="M 384 140 h 132"/>
+      <path d="M 384 162 h 106"/>
+      <path d="M 384 184 h 148"/>
+      <path d="M 384 206 h 66"/>
+    </g>
+    <g fill="#f0a202">
+      <rect x="546" y="112" width="36" height="10" rx="5"/>
+      <rect x="546" y="134" width="36" height="10" rx="5"/>
+      <rect x="546" y="156" width="36" height="10" rx="5"/>
+      <rect x="546" y="178" width="36" height="10" rx="5"/>
+      <rect x="546" y="200" width="36" height="10" rx="5"/>
+    </g>
+  </g>
+
+  <!-- Checkmark: the result is validated -->
+  <g transform="translate(556,246)">
+    <circle r="17" fill="#1d2b48" stroke="#f0a202" stroke-width="2.5"/>
+    <path d="M -8 0 l 6 6 l 11 -12" fill="none" stroke="#f0a202" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
 </svg>

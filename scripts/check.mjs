@@ -74,22 +74,58 @@ for (const spec of TOOLS) {
   if (!(await exists(scriptPath))) failures.push(`${spec.name}: missing assets/skills/${skill}/scripts/${spec.script}`)
 }
 
-for (const [locale, required] of [['ru.json', 'Компиляторы'], ['en.json', 'compilers']]) {
+// Display metadata is what the Plugins page reads, and it is easy to get subtly
+// wrong: a locale whose fields sit at the top level instead of under `meta` is
+// silently ignored, and the row falls back to the raw package name. So the shape
+// is asserted, not just the presence of a file.
+for (const [locale, detail] of [['ru.json', 'docs/DETAIL.ru.md'], ['en.json', 'docs/DETAIL.md']]) {
   const path = join(ROOT, 'locale', locale)
   if (!(await exists(path))) {
     failures.push(`missing locale/${locale}`)
     continue
   }
-  const text = await readFile(path, 'utf8')
-  check(text.includes(required), `locale/${locale} has content`)
-  const parsed = JSON.parse(text)
-  const localized = Object.keys(parsed.tools ?? {})
+  const parsed = JSON.parse(await readFile(path, 'utf8'))
+  const meta = parsed.meta
+  if (meta === undefined) {
+    failures.push(`locale/${locale}: display metadata must live under "meta", not at the top level`)
+    continue
+  }
+  check(typeof meta.title === 'string' && meta.title.length > 0, `locale/${locale} declares meta.title`)
   check(
-    localized.length === TOOLS.length && TOOLS.every(spec => localized.includes(spec.name)),
-    `locale/${locale} covers every tool`,
+    typeof meta.description === 'string' && meta.description.length > 120,
+    `locale/${locale} describes the capability in meta.description`,
   )
+  // A declared detail document must exist: the docs make a missing file a visible
+  // failure rather than a README fallback.
+  check(meta.detail === detail, `locale/${locale} points meta.detail at ${detail}`)
+  if (typeof meta.detail === 'string') {
+    check(await exists(join(ROOT, meta.detail)), `locale/${locale}: ${meta.detail} exists`)
+  }
 }
 
+// The detail document is exactly one image line; the image sits beside it.
+for (const doc of ['docs/DETAIL.md', 'docs/DETAIL.ru.md']) {
+  const path = join(ROOT, doc)
+  if (!(await exists(path))) {
+    failures.push(`missing ${doc}`)
+    continue
+  }
+  const lines = (await readFile(path, 'utf8')).trim().split(/\r?\n/).filter(Boolean)
+  check(lines.length === 1, `${doc} is a single image line`)
+  const image = lines[0].match(/\]\(([^)]+)\)/)
+  check(image !== null, `${doc} embeds an image`)
+  if (image !== null) {
+    check(await exists(join(ROOT, 'docs', image[1])), `${doc}: ${image[1]} exists beside it`)
+  }
+}
+
+// The feature image is drawn to the documented canvas and must stay text-free:
+// lettering is not localizable and is rejected by the detail page's renderer.
+const preview = await readFile(join(ROOT, 'docs', 'preview.svg'), 'utf8')
+check(/width="640"\s+height="300"/.test(preview), 'preview.svg is 640x300')
+for (const forbidden of ['<text', '<foreignObject', '<script', '<style']) {
+  check(!preview.includes(forbidden), `preview.svg avoids ${forbidden}`)
+}
 for (const file of ['README.md', 'CHANGELOG.md', 'LICENSE', 'icon.svg', 'assets/VENDOR.md']) {
   check(await exists(join(ROOT, file)), `present: ${file}`)
 }
