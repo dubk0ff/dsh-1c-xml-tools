@@ -54,9 +54,9 @@ check(manifest.engines?.node !== undefined, 'package.json declares an engines.no
 const patch = await readFile(join(ROOT, 'cordis.patch.yml'), 'utf8')
 check(/^-\s*insert:/m.test(patch), 'patch uses the insert wrapper')
 check(new RegExp(`^\\s*name:\\s*${manifest.name}\\s*$`, 'm').test(patch), 'patch name matches the package name')
-check(!/skillName:/.test(patch), 'patch does not declare skillName (this bundle registers tools, not a skill)')
+check(!/skillName:/.test(patch), 'patch does not declare skillName (the skill is registered by code, not by the row)')
 
-check(TOOLS.length === 73, `catalog holds 73 tools (found ${TOOLS.length})`)
+check(TOOLS.length === 73, `catalog holds 73 vendored tools (found ${TOOLS.length})`)
 
 const names = new Set()
 for (const spec of TOOLS) {
@@ -156,6 +156,51 @@ for (const file of ['README.md', 'CHANGELOG.md', 'LICENSE', 'icon.svg', 'assets/
 const vendor = await readFile(join(ROOT, 'assets', 'VENDOR.md'), 'utf8')
 check(/abc5c3dc/.test(vendor), 'VENDOR.md pins the upstream revision')
 
+// Load the plugin first: its `IMPLEMENTED_TOOLS` is what the checks below compare
+// against, and registrations are collected from a stubbed context so activation is
+// exercised without a running Host.
+const registered = []
+const providers = []
+const stub = {
+  tools: { register: tool => registered.push(tool) },
+  skills: { registerProvider: factory => { providers.push(factory) } },
+  logger: { info() {}, warn() {} },
+}
+const plugin = await import('../lib/index.js')
+const { IMPLEMENTED_TOOLS } = plugin
+plugin.apply(stub, {})
+
+// The procedure skill ships with the tools, so its body and the gates it routes to
+// are checked here rather than in a separate bundle. A skill that names a tool the
+// bundle does not register would send a caller into a dead end.
+const procedurePath = join(ROOT, 'skill', 'dsh-1c-erf-skd', 'SKILL.md')
+if (await exists(procedurePath)) {
+  const body = await readFile(procedurePath, 'utf8')
+  check(/^---\nname: dsh-1c-erf-skd\n/.test(body), 'procedure skill frontmatter names it')
+  check(/\ndescription: \S/.test(body), 'procedure skill declares a description')
+  check(/\nwhenToUse: \S/.test(body), 'procedure skill declares whenToUse')
+  for (const gate of IMPLEMENTED_TOOLS) {
+    check(body.includes(gate), `procedure skill routes the ${gate} gate`)
+  }
+  check(/Шаг 3[^\n]*БЛОКИРУЮЩИЙ/.test(body), 'procedure marks step 3 blocking')
+  check(/Шаг 6[^\n]*БЛОКИРУЮЩИЙ/.test(body), 'procedure marks step 6 blocking')
+  // The trap the procedure exists to prevent.
+  check(/Ext\/Template\.xml/.test(body), 'procedure names the schema body path')
+  check(/CheckConfig/.test(body), 'procedure addresses the /CheckConfig confusion')
+} else {
+  failures.push('missing skill/dsh-1c-erf-skd/SKILL.md')
+}
+
+check(
+  registered.length === TOOLS.length + IMPLEMENTED_TOOLS.length,
+  `plugin registers every tool (${registered.length} of ${TOOLS.length + IMPLEMENTED_TOOLS.length})`,
+)
+for (const gate of IMPLEMENTED_TOOLS) {
+  check(registered.some(tool => tool.name === gate), `plugin registers ${gate}`)
+}
+check(providers.length === 1, 'plugin registers the procedure skill provider')
+check(plugin.inject.includes('skills') && plugin.inject.includes('tools'), 'plugin injects skills and tools')
+
 if (notes.length > 0 && process.env.VERBOSE === '1') {
   console.log(notes.join('\n'))
 }
@@ -166,4 +211,4 @@ if (failures.length > 0) {
   process.exit(1)
 }
 
-console.log(`check ok: ${TOOLS.length} tools, ${manifest.version}, upstream abc5c3dc`)
+console.log(`check ok: ${TOOLS.length} vendored tools + ${IMPLEMENTED_TOOLS.length} implemented, ${manifest.version}, upstream abc5c3dc`)
